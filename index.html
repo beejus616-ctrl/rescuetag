@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RescueTag</title><link rel="stylesheet" href="style.css">
+</head><body><main class="wrap">
+<div class="logo">RESCUE<b>TAG</b></div>
+<div id="msg" class="msg"></div>
+
+<section id="v-login" hidden>
+  <h2>Entra o crea tu cuenta</h2>
+  <p class="sub">Escribe tu correo y te enviamos un código. No necesitas contraseña.</p>
+  <form id="f-email"><label for="email">Correo</label>
+    <input id="email" type="email" required autocomplete="email" placeholder="tu@correo.com">
+    <button class="btn red">Enviar código</button></form>
+  <form id="f-code" hidden><label for="code">Código que llegó a tu correo</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+    <button class="btn red">Entrar</button>
+    <button type="button" class="btn ghost" id="b-otro">Usar otro correo</button></form>
+</section>
+
+<section id="v-form" hidden>
+  <h2>Tu perfil de emergencia</h2>
+  <p class="sub">Esto es lo que verá quien escanee tu QR.</p>
+  <form id="f-perfil">
+    <label class="foto"><span class="av" id="fprev">📷</span><span>Toca para elegir tu foto de la galería</span>
+      <input type="file" id="foto" accept="image/*" hidden></label>
+    <label for="nombre">Nombre completo</label><input id="nombre" required>
+    <label for="edad">Edad</label><input id="edad" type="number" min="10" max="99" required>
+    <label for="sangre">Tipo de sangre</label>
+    <select id="sangre" required><option value="">Elegir</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option><option>No sé</option></select>
+    <label for="donador">¿Donador de órganos?</label><select id="donador"><option>No</option><option>Sí</option></select>
+    <label for="alergias">Alergias</label><input id="alergias" placeholder="Ej. penicilina">
+    <label for="condiciones">Condiciones médicas</label><input id="condiciones" placeholder="Ej. asma, diabetes">
+    <label for="medicamentos">Medicamentos</label><input id="medicamentos">
+    <label>Contactos de emergencia (WhatsApp)</label><div id="contactos"></div>
+    <button class="btn red" id="b-save">Guardar perfil</button>
+    <button type="button" class="btn ghost" id="b-cancel">Cancelar</button>
+  </form>
+</section>
+
+<section id="v-home" hidden>
+  <h2 id="h-nombre"></h2>
+  <p class="sub">Tu QR está listo. Descárgalo, imprímelo y pégalo en tu casco.</p>
+  <div class="qr"><img id="qr" alt="Tu código QR"></div>
+  <button class="btn red" id="b-dl">Descargar QR</button>
+  <p class="sub">En el celular, si no se descarga, mantén presionado el QR para guardarlo.</p>
+  <a class="btn" id="h-link" target="_blank" rel="noopener">Ver mi página de emergencia</a>
+  <button class="btn" id="b-edit">Editar mis datos</button>
+  <button class="btn ghost" id="b-out">Cerrar sesión</button>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+const SUPABASE_URL='https://ndwklnbuclvhuimtrkjx.supabase.co';
+const KEY='sb_publishable_-NHqKsK5jGEhiajNPI1Y0w_0H_-708f';
+const SITE='https://rescuetag.vercel.app'; // cambiar a https://rescuetag.lat cuando el dominio funcione, ANTES de imprimir stickers
+const sb=supabase.createClient(SUPABASE_URL,KEY);
+const $=i=>document.getElementById(i);
+let perfil=null,foto=null,email='',qrImg='';
+const ver=v=>['login','form','home'].forEach(x=>$('v-'+x).hidden=x!==v);
+const aviso=(t,ok)=>{$('msg').textContent=t||'';$('msg').className='msg'+(ok?' ok':'')};
+const FOTO_OK=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+
+for(let i=0;i<3;i++)$('contactos').insertAdjacentHTML('beforeend',`<div class="card" style="margin-bottom:10px"><b>Contacto ${i+1}${i?'':' (obligatorio)'}</b><input class="c-n" placeholder="Nombre"><input class="c-r" placeholder="Relación (mamá, pareja…)"><input class="c-t" type="tel" placeholder="Teléfono de 10 dígitos"></div>`);
+
+function setFoto(f){const a=$('fprev');if(f&&FOTO_OK.test(f)){a.style.backgroundImage=`url("${f}")`;a.textContent=''}else{a.style.backgroundImage='';a.textContent='📷'}}
+function comprimir(file){return new Promise(res=>{const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const s=Math.min(1,320/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.7))};i.src=r.result};r.readAsDataURL(file)})}
+$('foto').onchange=async e=>{if(e.target.files[0]){foto=await comprimir(e.target.files[0]);setFoto(foto)}};
+
+async function cargar(){
+  const{data:{session}}=await sb.auth.getSession();
+  if(!session){ver('login');return}
+  const{data,error}=await sb.from('perfiles').select('*').eq('user_id',session.user.id).maybeSingle();
+  if(error){aviso('No pude cargar tu perfil. Revisa tu conexión e intenta de nuevo.');return}
+  perfil=data;perfil?home():form();
+}
+function form(){
+  ver('form');const p=perfil||{};
+  ['nombre','edad','sangre','alergias','condiciones','medicamentos'].forEach(k=>$(k).value=p[k]||'');
+  $('donador').value=p.donador||'No';foto=p.foto||null;setFoto(foto);
+  document.querySelectorAll('#contactos .card').forEach((c,i)=>{const k=(p.contactos||[])[i]||{};c.querySelector('.c-n').value=k.nombre||'';c.querySelector('.c-r').value=k.relacion||'';c.querySelector('.c-t').value=k.telefono||''});
+  $('b-cancel').hidden=!perfil;
+}
+function home(){
+  ver('home');$('h-nombre').textContent=perfil.nombre;
+  const url=`${SITE}/emergencia.html?id=${perfil.public_id}`;$('h-link').href=url;
+  const q=qrcode(0,'M');q.addData(url);q.make();qrImg=q.createDataURL(8,4);$('qr').src=qrImg;
+}
+
+$('f-email').onsubmit=async e=>{e.preventDefault();email=$('email').value.trim();aviso('Enviando…',1);
+  const{error}=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
+  if(error){aviso('No se pudo enviar el código: '+error.message);return}
+  aviso('Revisa tu correo (también spam).',1);$('f-email').hidden=true;$('f-code').hidden=false;$('code').focus()};
+$('f-code').onsubmit=async e=>{e.preventDefault();
+  const{error}=await sb.auth.verifyOtp({email,token:$('code').value.trim(),type:'email'});
+  if(error){aviso('Código incorrecto o vencido. Pide uno nuevo.');return}
+  aviso('');cargar()};
+$('b-otro').onclick=()=>{$('f-code').hidden=true;$('f-email').hidden=false;aviso('')};
+
+$('f-perfil').onsubmit=async e=>{e.preventDefault();
+  const contactos=[...document.querySelectorAll('#contactos .card')].map(c=>({nombre:c.querySelector('.c-n').value.trim(),relacion:c.querySelector('.c-r').value.trim(),telefono:c.querySelector('.c-t').value.trim()})).filter(c=>c.nombre&&c.telefono);
+  if(!contactos.length){aviso('Agrega al menos un contacto con nombre y teléfono.');return}
+  $('b-save').disabled=true;aviso('Guardando…',1);
+  const{data:{user}}=await sb.auth.getUser();
+  const fila={user_id:user.id,nombre:$('nombre').value.trim(),edad:$('edad').value,sangre:$('sangre').value,donador:$('donador').value,alergias:$('alergias').value.trim(),condiciones:$('condiciones').value.trim(),medicamentos:$('medicamentos').value.trim(),contactos,foto,updated_at:new Date().toISOString()};
+  const{data,error}=await sb.from('perfiles').upsert(fila,{onConflict:'user_id'}).select().single();
+  $('b-save').disabled=false;
+  if(error){aviso('No se pudo guardar: '+error.message);return}
+  aviso('');perfil=data;home()};
+$('b-cancel').onclick=home;$('b-edit').onclick=form;
+$('b-out').onclick=async()=>{await sb.auth.signOut();location.reload()};
+
+$('b-dl').onclick=()=>{const i=new Image();i.onload=()=>{
+  const c=document.createElement('canvas');c.width=420;c.height=520;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,420,520);x.fillStyle='#e8002d';x.fillRect(0,0,420,14);x.fillRect(0,506,420,14);
+  x.imageSmoothingEnabled=false;x.drawImage(i,60,60,300,300);x.textAlign='center';
+  x.fillStyle='#0a0a0a';x.font='bold 22px system-ui,sans-serif';x.fillText('EMERGENCIA',210,42);
+  x.font='16px system-ui,sans-serif';x.fillText('Escanea este código',210,395);
+  x.fillStyle='#e8002d';x.font='bold 20px system-ui,sans-serif';x.fillText(perfil.nombre.slice(0,28),210,440);
+  x.fillStyle='#777';x.font='13px system-ui,sans-serif';x.fillText('RescueTag',210,478);
+  const a=document.createElement('a');a.download='RescueTag.png';a.href=c.toDataURL('image/png');a.click()};i.src=qrImg};
+
+cargar();
+</script></body></html>

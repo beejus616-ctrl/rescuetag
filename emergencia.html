@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Emergencia — RescueTag</title><link rel="stylesheet" href="style.css">
+</head><body><main class="wrap">
+<div class="alert">🚨 ACCIDENTE — EMERGENCIA<small>Esta persona necesita ayuda inmediata</small></div>
+<a class="btn red" href="tel:911" onclick="return confirm('¿Llamar al 911?')">📞 LLAMAR AL 911</a>
+<p id="estado" class="sub">Cargando datos…</p>
+
+<div id="datos" hidden>
+  <div class="card perfil"><span class="av" id="av">🏍️</span>
+    <div><h1 id="nombre"></h1><div class="sub" id="edad"></div><span class="badge" id="sangre"></span></div></div>
+  <div class="card"><b>Información médica</b>
+    <div class="row"><span>Alergias</span><span id="alergias"></span></div>
+    <div class="row"><span>Condiciones</span><span id="condiciones"></span></div>
+    <div class="row"><span>Medicamentos</span><span id="medicamentos"></span></div>
+    <div class="row"><span>Donador de órganos</span><span id="donador"></span></div></div>
+  <button class="btn green" id="b-wa">💬 AVISAR A LA FAMILIA POR WHATSAPP</button>
+  <p class="sub">Después avisa a cada contacto con su botón verde.</p>
+  <div class="card"><b>Contactos de emergencia</b><div id="contactos"></div></div>
+</div>
+<p class="sub" id="ubi">📍 Buscando ubicación…</p>
+</main>
+<script>
+const SUPABASE_URL='https://ndwklnbuclvhuimtrkjx.supabase.co';
+const KEY='sb_publishable_-NHqKsK5jGEhiajNPI1Y0w_0H_-708f';
+const $=i=>document.getElementById(i);
+const id=new URLSearchParams(location.search).get('id')||'';
+let mapa='',nom='',lista=[];
+const num=t=>{let d=String(t).replace(/\D/g,'');if(d.length===13&&d.startsWith('521'))d='52'+d.slice(3);else if(d.length===10)d='52'+d;return d};
+const msg=()=>encodeURIComponent(`⚠️ EMERGENCIA — ${nom} ha tenido un accidente y necesita ayuda inmediata.\n`+(mapa?`📍 Ubicación: ${mapa}\n`:'')+`Por favor comunícate de inmediato.`);
+const wa=t=>`https://wa.me/${num(t)}?text=${msg()}`;
+const FOTO_OK=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+function pintarWa(){document.querySelectorAll('a.w').forEach((a,i)=>a.href=wa(lista[i].telefono))}
+
+navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>{
+  mapa=`https://maps.google.com/?q=${p.coords.latitude.toFixed(5)},${p.coords.longitude.toFixed(5)}`;
+  $('ubi').textContent='📍 Ubicación lista: se incluye en los mensajes.';pintarWa()},
+  ()=>{$('ubi').textContent='📍 Sin ubicación. Dile al 911 la dirección donde están.'},{timeout:8000}):($('ubi').textContent='');
+
+fetch(`${SUPABASE_URL}/rest/v1/rpc/perfil_emergencia`,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY,Authorization:'Bearer '+KEY},body:JSON.stringify({p_public_id:id})})
+.then(r=>r.json()).then(d=>{
+  const p=Array.isArray(d)?d[0]:null;
+  if(!p){$('estado').textContent='No encontramos este perfil. Llama al 911.';return}
+  $('estado').hidden=true;$('datos').hidden=false;nom=p.nombre||'Esta persona';
+  $('nombre').textContent=p.nombre||'—';$('edad').textContent=p.edad?p.edad+' años':'';
+  $('sangre').textContent='🩸 Tipo '+(p.sangre||'—');
+  $('alergias').textContent=p.alergias||'Ninguna registrada';
+  $('condiciones').textContent=p.condiciones||'Ninguna registrada';
+  $('medicamentos').textContent=p.medicamentos||'Ninguno registrado';
+  $('donador').textContent=p.donador||'—';
+  if(p.foto&&FOTO_OK.test(p.foto)){$('av').style.backgroundImage=`url("${p.foto}")`;$('av').textContent=''}
+  lista=Array.isArray(p.contactos)?p.contactos:[];
+  lista.forEach(c=>{const f=document.createElement('div');f.className='ct';
+    const n=document.createElement('div');n.textContent=c.nombre||'';const s=document.createElement('small');s.textContent=c.relacion||'';n.appendChild(s);
+    const a=document.createElement('a');a.textContent='Llamar';a.href='tel:+'+num(c.telefono);
+    const w=document.createElement('a');w.textContent='WhatsApp';w.className='w';w.target='_blank';w.rel='noopener';
+    f.append(n,a,w);$('contactos').appendChild(f)});
+  pintarWa();
+  $('b-wa').onclick=()=>{if(lista[0])window.open(wa(lista[0].telefono),'_blank')};
+}).catch(()=>{$('estado').textContent='No se pudieron cargar los datos. Revisa tu conexión o llama al 911.'});
+</script></body></html>
